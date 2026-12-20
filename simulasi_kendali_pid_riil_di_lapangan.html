@@ -1,0 +1,1815 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulasi Kendali PID Riil di Lapangan — Microcontroller Software PID</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            slate: {
+              850: '#151e2e',
+              950: '#0a0f1a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar & range slider styling for industrial oscilloscope aesthetic */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #475569; }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #1e293b;
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+      transition: transform 0.1s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #7dd3fc;
+    }
+    .canvas-container {
+      position: relative;
+      width: 100%;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-200 font-sans antialiased min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
+
+  <!-- Top Navigation / Header -->
+  <header class="bg-slate-900/90 backdrop-blur border-b border-slate-800 sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-white tracking-tight">Simulasi Kendali PID Riil di Lapangan</h1>
+            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+              INDUSTRIAL SCADA &amp; MCU
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Bumpless AUTO/MANUAL, Signal Conditioning, Fault Injection, Non-Linearitas Aktuator &amp; Relay Auto-Tune</p>
+        </div>
+      </div>
+
+      <!-- Simulation Transport, Auto-Tune, Export & Quick Scenarios -->
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center bg-slate-850 p-1 rounded-xl border border-slate-800">
+          <button id="btnPlayPause" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer">
+            <span id="playIcon">⏸</span>
+            <span id="playText">Jeda</span>
+          </button>
+          <button id="btnReset" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-slate-300 text-xs font-medium flex items-center gap-1 transition cursor-pointer ml-1" title="Reset Simulasi">
+            ↺ Reset
+          </button>
+          <button id="btnExportCSV" class="px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-emerald-400 text-xs font-medium flex items-center gap-1 transition cursor-pointer ml-1 border-l border-slate-800 pl-2.5" title="Unduh Log Data CSV">
+            ⬇ CSV
+          </button>
+        </div>
+
+        <!-- Auto-Tune Button -->
+        <button id="btnAutoTune" class="px-3 py-1.5 rounded-xl bg-indigo-600/90 hover:bg-indigo-500 border border-indigo-400/30 text-white text-xs font-semibold flex items-center gap-1.5 shadow-lg shadow-indigo-500/20 transition cursor-pointer">
+          <span>⚡</span>
+          <span id="autoTuneText">Auto-Tune ZN</span>
+        </button>
+
+        <!-- Preset Skenario Lapangan -->
+        <div class="flex items-center gap-1.5 bg-slate-850 px-2.5 py-1.5 rounded-xl border border-slate-800">
+          <span class="text-[11px] text-slate-400 font-medium hidden md:inline">Skenario:</span>
+          <select id="presetSelect" class="bg-slate-900 text-xs text-sky-300 font-medium rounded-lg px-2 py-1 border border-slate-700 focus:outline-none focus:border-sky-500 cursor-pointer">
+            <option value="optimal">1. Tuning Optimal (Riil + Filter)</option>
+            <option value="noisy_machine">2. Mesin Industri Berisik + EMI Glitch</option>
+            <option value="oven_long_delay">3. Oven Delay Panjang (Dead-Time 650ms)</option>
+            <option value="valve_stiction">4. Katup Stiction &amp; Hysteresis Berat</option>
+            <option value="windup">5. Bahaya Integral Windup (Saturasi)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- LEFT SIDEBAR: Controls (4 cols on desktop) -->
+    <aside class="lg:col-span-4 space-y-4">
+
+      <!-- Card 1: Mode Operasi Industri (AUTO / MANUAL) & Plant -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+            1. Mode Operasi SCADA &amp; Plant
+          </h2>
+          <span id="plantUnitBadge" class="text-[11px] font-mono bg-slate-800 text-slate-300 px-2 py-0.5 rounded-md">Unit: RPM</span>
+        </div>
+
+        <!-- AUTO vs MANUAL Mode Switcher -->
+        <div class="bg-slate-850 p-2.5 rounded-xl border border-slate-800 mb-3">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="text-xs font-semibold text-slate-300">Mode Kontroler:</span>
+            <div class="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-700">
+              <button id="btnModeAuto" class="px-3 py-1 rounded-md text-xs font-bold bg-emerald-600 text-white transition cursor-pointer">
+                AUTO (PID)
+              </button>
+              <button id="btnModeManual" class="px-3 py-1 rounded-md text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer">
+                MANUAL (PWM)
+              </button>
+            </div>
+          </div>
+
+          <!-- Manual PWM Slider (Active when MANUAL mode) -->
+          <div id="manualPwmBox" class="opacity-50 pointer-events-none transition-opacity pt-1.5 border-t border-slate-800">
+            <div class="flex justify-between items-center mb-1">
+              <label for="manualPwmSlider" class="text-[11px] font-medium text-amber-300">Output Manual Open-Loop (PWM):</label>
+              <span id="manualPwmVal" class="font-mono text-xs font-bold text-amber-300">0.0%</span>
+            </div>
+            <input type="range" id="manualPwmSlider" min="0" max="100" step="0.5" value="0" class="w-full">
+          </div>
+
+          <!-- Bumpless Transfer Toggle -->
+          <label class="flex items-center justify-between mt-2 pt-2 border-t border-slate-800 cursor-pointer">
+            <div>
+              <span class="text-[11px] font-semibold text-slate-200 block">Bumpless Transfer (MANUAL → AUTO)</span>
+              <span class="text-[10px] text-slate-400">Inisialisasi integrator agar aktuator tidak menyentak</span>
+            </div>
+            <input type="checkbox" id="chkBumpless" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer">
+          </label>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Pilih Sistem Fisik (Plant):</label>
+            <select id="plantSelect" class="w-full bg-slate-850 border border-slate-700 rounded-xl px-3 py-2 text-xs font-medium text-white focus:outline-none focus:border-sky-500 cursor-pointer">
+              <option value="motor">Motor DC — Kecepatan Putar (0 – 1000 RPM)</option>
+              <option value="oven">Pemanas Industri — Suhu Oven (25 – 250 °C)</option>
+              <option value="tank">Tangki Proses — Level Air (0 – 100 cm)</option>
+            </select>
+          </div>
+
+          <!-- Setpoint Control -->
+          <div class="bg-slate-850/80 p-3 rounded-xl border border-slate-800">
+            <div class="flex justify-between items-center mb-1.5">
+              <label for="spSlider" class="text-xs font-semibold text-emerald-400">Setpoint Target (SP)</label>
+              <div class="flex items-center gap-1">
+                <input type="number" id="spInput" value="600" class="w-20 bg-slate-900 border border-slate-700 rounded-lg px-2 py-0.5 text-right font-mono text-xs text-emerald-300 focus:outline-none focus:border-emerald-500">
+                <span id="spUnitText" class="text-[11px] font-mono text-slate-400">RPM</span>
+              </div>
+            </div>
+            <input type="range" id="spSlider" min="0" max="1000" step="10" value="600" class="w-full">
+            <div class="flex gap-2 mt-2">
+              <button id="btnStepDown" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-300 transition cursor-pointer">
+                Step SP -25%
+              </button>
+              <button id="btnStepUp" class="flex-1 py-1.5 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-medium text-slate-300 transition cursor-pointer">
+                Step SP +25%
+              </button>
+            </div>
+          </div>
+
+          <!-- External Load Disturbance -->
+          <div>
+            <div class="flex justify-between items-center mb-1.5">
+              <span class="text-xs text-slate-400">Uji Gangguan Beban Eksternal:</span>
+              <span id="disturbanceStatus" class="text-[11px] font-mono text-amber-400">Beban: Normal (0%)</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+              <button id="btnDistNeg" class="py-1.5 px-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-[11px] font-semibold transition cursor-pointer">
+                ⚡ Beban -20%
+              </button>
+              <button id="btnDistZero" class="py-1.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-[11px] font-medium transition cursor-pointer">
+                Normal (0%)
+              </button>
+              <button id="btnDistPos" class="py-1.5 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[11px] font-semibold transition cursor-pointer">
+                ⚡ Beban +25%
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 2: Tuning Parameter PID & Fitur Lanjutan -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-400 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+            2. Algoritma Software PID &amp; Feedforward
+          </h2>
+          <span class="text-[11px] font-mono text-slate-400">ISA / Parallel</span>
+        </div>
+
+        <div class="space-y-2.5">
+          <!-- Kp -->
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs font-medium text-sky-300">Proportional (<span class="font-mono">Kp</span>)</label>
+              <input type="number" id="kpInput" step="0.01" min="0" max="15" value="0.45" class="w-20 bg-slate-850 border border-slate-700 rounded-lg px-2 py-0.5 text-right font-mono text-xs text-sky-300">
+            </div>
+            <input type="range" id="kpSlider" min="0" max="6" step="0.01" value="0.45" class="w-full">
+          </div>
+
+          <!-- Ki -->
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs font-medium text-amber-300">Integral (<span class="font-mono">Ki</span> / detik)</label>
+              <input type="number" id="kiInput" step="0.01" min="0" max="15" value="0.60" class="w-20 bg-slate-850 border border-slate-700 rounded-lg px-2 py-0.5 text-right font-mono text-xs text-amber-300">
+            </div>
+            <input type="range" id="kiSlider" min="0" max="6" step="0.01" value="0.60" class="w-full">
+          </div>
+
+          <!-- Kd -->
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs font-medium text-rose-300">Derivative (<span class="font-mono">Kd</span> · detik)</label>
+              <input type="number" id="kdInput" step="0.005" min="0" max="5" value="0.04" class="w-20 bg-slate-850 border border-slate-700 rounded-lg px-2 py-0.5 text-right font-mono text-xs text-rose-300">
+            </div>
+            <input type="range" id="kdSlider" min="0" max="1.5" step="0.005" value="0.04" class="w-full">
+          </div>
+
+          <!-- Feedforward Kff -->
+          <div class="pt-1 border-t border-slate-800/80">
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs font-medium text-purple-300">Feedforward (<span class="font-mono">Kff</span> · Umpan-Maju SP)</label>
+              <input type="number" id="kffInput" step="0.05" min="0" max="2" value="0.00" class="w-20 bg-slate-850 border border-slate-700 rounded-lg px-2 py-0.5 text-right font-mono text-xs text-purple-300">
+            </div>
+            <input type="range" id="kffSlider" min="0" max="1.2" step="0.05" value="0.00" class="w-full">
+          </div>
+
+          <!-- Integral Deadband -->
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs text-slate-300">Integral Deadband (Zona Anti-Hunting)</label>
+              <span id="deadbandVal" class="font-mono text-xs text-emerald-300">0.0%</span>
+            </div>
+            <input type="range" id="deadbandSlider" min="0" max="5" step="0.1" value="0.0" class="w-full">
+          </div>
+
+          <!-- Practical MCU Software Protections -->
+          <div class="pt-2 border-t border-slate-800 space-y-2">
+            <!-- D-Filter Toggle & Alpha -->
+            <div class="bg-slate-850 p-2.5 rounded-xl border border-slate-800">
+              <label class="flex items-center justify-between cursor-pointer">
+                <div>
+                  <span class="text-xs font-semibold text-slate-200 block">Low-Pass Filter pada Derivative</span>
+                  <span class="text-[10px] text-slate-400">Meredam amplifikasi noise sensor pada suku D</span>
+                </div>
+                <input type="checkbox" id="chkDFilter" checked class="w-4 h-4 accent-sky-500 rounded cursor-pointer">
+              </label>
+              <div id="dFilterAlphaRow" class="mt-2 pt-2 border-t border-slate-800/80 flex items-center justify-between gap-3">
+                <span class="text-[11px] text-slate-400 whitespace-nowrap">Alpha (<span class="font-mono">α</span>):</span>
+                <input type="range" id="alphaSlider" min="0.05" max="0.95" step="0.05" value="0.20" class="w-full">
+                <span id="alphaVal" class="font-mono text-xs text-sky-300 w-9 text-right">0.20</span>
+              </div>
+            </div>
+
+            <!-- Anti-Windup Toggle -->
+            <label class="flex items-center justify-between bg-slate-850 p-2 rounded-xl border border-slate-800 cursor-pointer">
+              <div>
+                <span class="text-xs font-semibold text-slate-200 block">Anti-Windup (Integral Clamping)</span>
+                <span class="text-[10px] text-slate-400">Cegah akumulasi Integral saat PWM jenuh 100%</span>
+              </div>
+              <input type="checkbox" id="chkAntiWindup" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer">
+            </label>
+
+            <!-- Derivative on Measurement Toggle -->
+            <label class="flex items-center justify-between bg-slate-850 p-2 rounded-xl border border-slate-800 cursor-pointer">
+              <div>
+                <span class="text-xs font-semibold text-slate-200 block">Derivative on Measurement (-dPV/dt)</span>
+                <span class="text-[10px] text-slate-400">Hilangkan lonjakan "Derivative Kick" saat SP diubah</span>
+              </div>
+              <input type="checkbox" id="chkDerivMeas" checked class="w-4 h-4 accent-indigo-500 rounded cursor-pointer">
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 3: Signal Conditioning, Kerusakan Sensor & Non-Linearitas Aktuator -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-rose-400"></span>
+            3. Hardware Lapangan, Sensor &amp; Aktuator
+          </h2>
+          <span id="sensorHealthBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">SENSOR OK</span>
+        </div>
+
+        <div class="space-y-3">
+          <!-- Pre-Filter Sensor -->
+          <div class="bg-slate-850 p-2.5 rounded-xl border border-slate-800 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-xs font-semibold text-sky-300">Pre-Filter Sinyal ADC:</label>
+              <select id="preFilterSelect" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500 cursor-pointer">
+                <option value="none">None (Raw ADC)</option>
+                <option value="ema" selected>EMA Low-Pass Filter</option>
+                <option value="median">Median Filter (3-Sample)</option>
+              </select>
+            </div>
+
+            <!-- Simulasi Kerusakan / Fault Sensor -->
+            <div>
+              <span class="text-[11px] text-slate-400 block mb-1.5">Injeksi Gangguan / Kerusakan Sensor:</span>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button id="btnFaultSpike" class="py-1.5 px-1.5 rounded-lg bg-slate-900 hover:bg-amber-500/20 border border-slate-700 text-[10px] font-semibold text-amber-300 transition cursor-pointer">
+                  ⚡ EMI Spike
+                </button>
+                <button id="btnFaultDropout" class="py-1.5 px-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 text-[10px] font-semibold text-rose-300 transition cursor-pointer">
+                  🔌 Putus (0V)
+                </button>
+                <button id="btnFaultStuck" class="py-1.5 px-1.5 rounded-lg bg-slate-900 hover:bg-purple-500/20 border border-slate-700 text-[10px] font-semibold text-purple-300 transition cursor-pointer">
+                  ❄ Macet/Stuck
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sensor Noise -->
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs text-slate-300">Sensor Noise (EMI / Getaran ADC)</label>
+              <span id="noiseVal" class="font-mono text-xs text-rose-400 font-semibold">3.5%</span>
+            </div>
+            <input type="range" id="noiseSlider" min="0" max="20" step="0.5" value="3.5" class="w-full">
+          </div>
+
+          <!-- Sampling Time Ts & ADC Resolution -->
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-[11px] text-slate-300">Sampling (<span class="font-mono">Ts</span>)</label>
+                <span id="tsVal" class="font-mono text-[11px] text-sky-400 font-semibold">20 ms</span>
+              </div>
+              <input type="range" id="tsSlider" min="5" max="200" step="5" value="20" class="w-full">
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-300 mb-1">Resolusi ADC:</label>
+              <select id="adcSelect" class="w-full bg-slate-850 border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-mono text-slate-200 focus:outline-none">
+                <option value="1023">10-bit (Uno)</option>
+                <option value="4095">12-bit (ESP32)</option>
+                <option value="255">8-bit (Kasar)</option>
+                <option value="0">Ideal Float</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Non-Linearitas Aktuator Riil -->
+          <div class="pt-2 border-t border-slate-800 space-y-2.5">
+            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Non-Linearitas Plant &amp; Aktuator:</p>
+
+            <!-- Transport Delay / Dead-Time -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs text-slate-300">Transport Dead-Time (<span class="font-mono">τd</span>)</label>
+                <span id="deadTimeVal" class="font-mono text-xs text-amber-300">10 ms</span>
+              </div>
+              <input type="range" id="deadTimeSlider" min="0" max="1000" step="10" value="10" class="w-full">
+            </div>
+
+            <!-- Actuator Slew Rate Limit -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs text-slate-300">Actuator Slew Rate Limit</label>
+                <span id="slewRateVal" class="font-mono text-xs text-sky-300">500 %/s</span>
+              </div>
+              <input type="range" id="slewRateSlider" min="20" max="1000" step="20" value="500" class="w-full">
+            </div>
+
+            <!-- Hysteresis / Stiction -->
+            <div>
+              <div class="flex justify-between items-center mb-1">
+                <label class="text-xs text-slate-300">Stiction / Hysteresis Aktuator</label>
+                <span id="stictionVal" class="font-mono text-xs text-rose-300">4.0%</span>
+              </div>
+              <input type="range" id="stictionSlider" min="0" max="20" step="0.5" value="4.0" class="w-full">
+            </div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- RIGHT WORKSPACE: Telemetry, Oscilloscopes & Live C Code (8 cols on desktop) -->
+    <div class="lg:col-span-8 flex flex-col gap-4">
+
+      <!-- Real-Time Telemetry Bar (Row 1: Process & Actuator) -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400 flex items-center justify-between">
+            <span>PV Riil / Filtered ADC</span>
+            <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span>
+          </div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span id="metricPV" class="text-base sm:text-lg font-bold font-mono text-white">0.0</span>
+            <span id="metricPVFilt" class="text-xs font-mono text-purple-300">(Filt: 0.0)</span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400">Error Steady-State</div>
+          <div class="mt-1 flex items-baseline gap-1.5">
+            <span id="metricError" class="text-base sm:text-lg font-bold font-mono text-emerald-400">0.0</span>
+            <span id="metricErrorPct" class="text-xs font-mono text-slate-400">(0.0%)</span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400">Sinyal Kontrol (PWM)</div>
+          <div class="mt-1 flex items-baseline gap-2">
+            <span id="metricPWM" class="text-base sm:text-lg font-bold font-mono text-amber-400">0.0%</span>
+            <span id="metricPWM8Bit" class="text-xs font-mono text-slate-400">(0/255)</span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400">Actuator Wear / Chatter</div>
+          <div class="mt-1 flex items-center justify-between">
+            <span id="metricChatter" class="text-sm sm:text-base font-bold font-mono text-emerald-400">Rendah</span>
+            <span id="metricChatterVal" class="text-[11px] font-mono bg-slate-800 px-2 py-0.5 rounded text-slate-300">0%/s</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step Response Performance Metrics Bar (Row 2) -->
+      <div class="bg-slate-900/80 border border-slate-800 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-4 text-xs">
+        <div class="flex items-center gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Metrik Step Response:</span>
+          <span id="autoTuneBanner" class="hidden px-2 py-0.5 rounded bg-indigo-500/20 border border-indigo-400/40 text-indigo-300 font-mono text-[11px] animate-pulse">
+            Auto-Tune Relay Aktif...
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 sm:gap-6 font-mono">
+          <div>
+            <span class="text-slate-400">Rise Time:</span>
+            <span id="metricRiseTime" class="text-sky-300 font-semibold ml-1">-- s</span>
+          </div>
+          <div>
+            <span class="text-slate-400">Overshoot:</span>
+            <span id="metricOvershoot" class="text-amber-300 font-semibold ml-1">0.0%</span>
+          </div>
+          <div>
+            <span class="text-slate-400">Settling (±2%):</span>
+            <span id="metricSettling" class="text-emerald-300 font-semibold ml-1">-- s</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Oscilloscope 1: Process Variable (PV) vs Setpoint (SP) -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-200">Osiloskop 1 — Respons Process Variable (PV), Raw ADC &amp; Filtered Sensor</h3>
+            <p class="text-[11px] text-slate-400">Membandingkan kondisi fisik riil, pembacaan mentah ADC ber-noise, dan hasil Pre-Filter MCU</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+            <span class="flex items-center gap-1.5 text-emerald-400"><span class="w-3 h-0.5 bg-emerald-400 inline-block"></span> SP</span>
+            <span class="flex items-center gap-1.5 text-rose-400/80"><span class="w-3 h-0.5 bg-rose-400/70 inline-block"></span> Raw ADC</span>
+            <span class="flex items-center gap-1.5 text-purple-300"><span class="w-3 h-0.5 bg-purple-400 inline-block"></span> Filtered</span>
+            <span class="flex items-center gap-1.5 text-sky-400"><span class="w-3 h-1 bg-sky-400 inline-block rounded"></span> PV Riil</span>
+          </div>
+        </div>
+        <div class="canvas-container h-56 sm:h-64 bg-slate-950 rounded-xl border border-slate-800/90 overflow-hidden">
+          <canvas id="pvCanvas"></canvas>
+        </div>
+      </section>
+
+      <!-- Oscilloscope 2: Control Signal (PWM) & Breakdown P, I, D, FF -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-200">Osiloskop 2 — Sinyal Kontrol Aktuator (PWM %) &amp; Breakdown P, I, D, FF</h3>
+            <p class="text-[11px] text-slate-400">Kontribusi masing-masing suku kontroler, efek rate-limit aktuator, dan batas saturasi 0–100%</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 text-[11px] font-mono">
+            <span class="flex items-center gap-1 text-white font-semibold"><span class="w-3 h-1 bg-white inline-block rounded"></span> PWM</span>
+            <span class="flex items-center gap-1 text-sky-400"><span class="w-2.5 h-0.5 bg-sky-400 inline-block"></span> P</span>
+            <span class="flex items-center gap-1 text-amber-400"><span class="w-2.5 h-0.5 bg-amber-400 inline-block"></span> I</span>
+            <span class="flex items-center gap-1 text-rose-400"><span class="w-2.5 h-0.5 bg-rose-400 inline-block"></span> D</span>
+            <span class="flex items-center gap-1 text-purple-400"><span class="w-2.5 h-0.5 bg-purple-400 inline-block"></span> FF</span>
+          </div>
+        </div>
+        <div class="canvas-container h-52 sm:h-60 bg-slate-950 rounded-xl border border-slate-800/90 overflow-hidden">
+          <canvas id="ctrlCanvas"></canvas>
+        </div>
+      </section>
+
+      <!-- Live Microcontroller Embedded C / Arduino Code Panel -->
+      <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-mono text-[11px] font-semibold">C / Arduino / STM32</span>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-200">Implementasi Kode Software PID Industri (Live Update)</h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="copyFeedback" class="text-xs text-emerald-400 font-medium opacity-0 transition-opacity duration-200">✓ Tersalin!</span>
+            <button id="btnCopyCode" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition cursor-pointer">
+              📋 Salin Kode
+            </button>
+          </div>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-xl p-3 overflow-x-auto max-h-96">
+          <pre id="codeOutput" class="font-mono text-xs leading-relaxed text-slate-300"></pre>
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <script>
+    /**
+     * SIMULASI KENDALI PID RIIL DI LAPANGAN (INDUSTRIAL SCADA & MCU SOFTWARE PID)
+     * Mencakup:
+     * - Mode AUTO / MANUAL dengan Bumpless Transfer
+     * - Pre-Filter Sinyal ADC (None, EMA, Median 3-Sample)
+     * - Injeksi Fault Sensor (EMI Spike, Kabel Putus 0V, Sensor Stuck/Freeze)
+     * - Non-Linearitas Aktuator (Dead-Time buffer, Slew Rate Limit, Stiction/Hysteresis)
+     * - Feedforward (Kff), Integral Deadband, Anti-Windup Clamping, LPF Derivative
+     * - Relay Auto-Tune (Ziegler-Nichols) otomatis & Step Response Performance Analyzer
+     */
+
+    const PLANTS = {
+      motor: {
+        name: 'Motor DC (Kecepatan)',
+        unit: 'RPM',
+        min: 0,
+        max: 1000,
+        ambient: 0,
+        defaultSP: 600,
+        kp: 0.45,
+        ki: 0.60,
+        kd: 0.04,
+        kff: 0.0,
+        tau: 0.35,
+        gain: 10.5,
+        stiction: 4.0,
+        deadTimeMs: 10,
+        slewRate: 500
+      },
+      oven: {
+        name: 'Pemanas Oven (Termal)',
+        unit: '°C',
+        min: 0,
+        max: 250,
+        ambient: 28,
+        defaultSP: 150,
+        kp: 1.80,
+        ki: 0.25,
+        kd: 0.45,
+        kff: 0.35,
+        tau: 3.20,
+        gain: 2.35,
+        stiction: 0.0,
+        deadTimeMs: 350,
+        slewRate: 150
+      },
+      tank: {
+        name: 'Tangki Air (Level)',
+        unit: 'cm',
+        min: 0,
+        max: 100,
+        ambient: 0,
+        defaultSP: 65,
+        kp: 2.40,
+        ki: 0.55,
+        kd: 0.15,
+        kff: 0.20,
+        tau: 1.40,
+        gain: 1.15,
+        stiction: 5.0,
+        deadTimeMs: 80,
+        slewRate: 120
+      }
+    };
+
+    const state = {
+      running: true,
+      mode: 'AUTO',         // 'AUTO' atau 'MANUAL'
+      manualPWM: 0,
+      useBumpless: true,
+
+      plantKey: 'motor',
+      sp: 600,
+      kp: 0.45,
+      ki: 0.60,
+      kd: 0.04,
+      kff: 0.00,
+      deadbandPct: 0.0,
+
+      // Hardware & Sensor
+      noisePct: 3.5,
+      tsMs: 20,
+      adcMax: 1023,
+      preFilter: 'ema',     // 'none', 'ema', 'median'
+      faultSpike: false,
+      faultDropout: false,
+      faultStuck: false,
+      stuckValue: 0,
+
+      // Non-linearitas Plant & Aktuator
+      deadTimeMs: 10,
+      slewRate: 500,        // % per detik
+      stiction: 4.0,        // % hysteresis/deadzone
+
+      // Proteksi Software PID
+      useDFilter: true,
+      dAlpha: 0.20,
+      useAntiWindup: true,
+      useDerivMeas: true,
+      disturbance: 0,
+
+      // Fisika Plant & Buffer
+      truePV: 0,
+      rawSensorPV: 0,
+      filteredPV: 0,
+      medianBuf: [],
+      delayBuffer: [],
+      actualActuatorU: 0,   // Posisi aktuator aktual setelah rate-limit
+      actuatorMoving: false,
+
+      // Internal PID MCU
+      integral: 0,
+      prevError: 0,
+      prevMeasurement: 0,
+      filteredD: 0,
+      outP: 0,
+      outI: 0,
+      outD: 0,
+      outFF: 0,
+      controlOut: 0,
+      prevControlOut: 0,
+      chatterRate: 0,
+
+      // Auto-Tune Relay (Ziegler-Nichols)
+      autoTuning: false,
+      tuneStartTime: 0,
+      tunePeaks: [],
+      tuneCrossings: [],
+      tuneLastSign: 0,
+      tuneBasePWM: 50,
+
+      // Step Response Metrics
+      stepStartTime: 0,
+      stepStartPV: 0,
+      stepTargetSP: 600,
+      riseTime: null,
+      maxOvershootPct: 0,
+      settlingTime: null,
+
+      // Waktu & Riwayat Grafik
+      simTime: 0,
+      sampleTimer: 0,
+      historyMax: 450,
+      history: []
+    };
+
+    const dom = {
+      btnPlayPause: document.getElementById('btnPlayPause'),
+      playIcon: document.getElementById('playIcon'),
+      playText: document.getElementById('playText'),
+      btnReset: document.getElementById('btnReset'),
+      btnExportCSV: document.getElementById('btnExportCSV'),
+      btnAutoTune: document.getElementById('btnAutoTune'),
+      autoTuneText: document.getElementById('autoTuneText'),
+      autoTuneBanner: document.getElementById('autoTuneBanner'),
+      presetSelect: document.getElementById('presetSelect'),
+
+      btnModeAuto: document.getElementById('btnModeAuto'),
+      btnModeManual: document.getElementById('btnModeManual'),
+      manualPwmBox: document.getElementById('manualPwmBox'),
+      manualPwmSlider: document.getElementById('manualPwmSlider'),
+      manualPwmVal: document.getElementById('manualPwmVal'),
+      chkBumpless: document.getElementById('chkBumpless'),
+
+      plantSelect: document.getElementById('plantSelect'),
+      plantUnitBadge: document.getElementById('plantUnitBadge'),
+      spSlider: document.getElementById('spSlider'),
+      spInput: document.getElementById('spInput'),
+      spUnitText: document.getElementById('spUnitText'),
+      btnStepDown: document.getElementById('btnStepDown'),
+      btnStepUp: document.getElementById('btnStepUp'),
+      disturbanceStatus: document.getElementById('disturbanceStatus'),
+      btnDistNeg: document.getElementById('btnDistNeg'),
+      btnDistZero: document.getElementById('btnDistZero'),
+      btnDistPos: document.getElementById('btnDistPos'),
+
+      kpSlider: document.getElementById('kpSlider'),
+      kpInput: document.getElementById('kpInput'),
+      kiSlider: document.getElementById('kiSlider'),
+      kiInput: document.getElementById('kiInput'),
+      kdSlider: document.getElementById('kdSlider'),
+      kdInput: document.getElementById('kdInput'),
+      kffSlider: document.getElementById('kffSlider'),
+      kffInput: document.getElementById('kffInput'),
+      deadbandSlider: document.getElementById('deadbandSlider'),
+      deadbandVal: document.getElementById('deadbandVal'),
+
+      sensorHealthBadge: document.getElementById('sensorHealthBadge'),
+      preFilterSelect: document.getElementById('preFilterSelect'),
+      btnFaultSpike: document.getElementById('btnFaultSpike'),
+      btnFaultDropout: document.getElementById('btnFaultDropout'),
+      btnFaultStuck: document.getElementById('btnFaultStuck'),
+      noiseSlider: document.getElementById('noiseSlider'),
+      noiseVal: document.getElementById('noiseVal'),
+      tsSlider: document.getElementById('tsSlider'),
+      tsVal: document.getElementById('tsVal'),
+      adcSelect: document.getElementById('adcSelect'),
+
+      deadTimeSlider: document.getElementById('deadTimeSlider'),
+      deadTimeVal: document.getElementById('deadTimeVal'),
+      slewRateSlider: document.getElementById('slewRateSlider'),
+      slewRateVal: document.getElementById('slewRateVal'),
+      stictionSlider: document.getElementById('stictionSlider'),
+      stictionVal: document.getElementById('stictionVal'),
+
+      chkDFilter: document.getElementById('chkDFilter'),
+      dFilterAlphaRow: document.getElementById('dFilterAlphaRow'),
+      alphaSlider: document.getElementById('alphaSlider'),
+      alphaVal: document.getElementById('alphaVal'),
+      chkAntiWindup: document.getElementById('chkAntiWindup'),
+      chkDerivMeas: document.getElementById('chkDerivMeas'),
+
+      metricPV: document.getElementById('metricPV'),
+      metricPVFilt: document.getElementById('metricPVFilt'),
+      metricError: document.getElementById('metricError'),
+      metricErrorPct: document.getElementById('metricErrorPct'),
+      metricPWM: document.getElementById('metricPWM'),
+      metricPWM8Bit: document.getElementById('metricPWM8Bit'),
+      metricChatter: document.getElementById('metricChatter'),
+      metricChatterVal: document.getElementById('metricChatterVal'),
+      metricRiseTime: document.getElementById('metricRiseTime'),
+      metricOvershoot: document.getElementById('metricOvershoot'),
+      metricSettling: document.getElementById('metricSettling'),
+
+      pvCanvas: document.getElementById('pvCanvas'),
+      ctrlCanvas: document.getElementById('ctrlCanvas'),
+      codeOutput: document.getElementById('codeOutput'),
+      btnCopyCode: document.getElementById('btnCopyCode'),
+      copyFeedback: document.getElementById('copyFeedback')
+    };
+
+    function gaussianRandom() {
+      let u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+    }
+
+    // Pembacaan sensor riil: Fisik + Faults + Noise + Kuantisasi ADC
+    function readRawSensor(trueVal, plant) {
+      const span = plant.max - plant.min;
+
+      // Fault 1: Kabel putus / short ground (0V -> nilai minimum sensor)
+      if (state.faultDropout) {
+        return plant.min;
+      }
+
+      // Fault 2: Sensor macet / freeze pada nilai terakhir
+      if (state.faultStuck) {
+        return state.stuckValue;
+      }
+
+      const noiseStd = (state.noisePct / 100) * span * 0.35;
+      let noisyVal = trueVal + gaussianRandom() * noiseStd;
+
+      // Fault 3: EMI Glitch / Spike acak sesaat (probabilitas 12% per sample)
+      if (state.faultSpike && Math.random() < 0.12) {
+        const spikeDir = Math.random() > 0.5 ? 1 : -1;
+        noisyVal += spikeDir * span * (0.25 + Math.random() * 0.25);
+      }
+
+      noisyVal = Math.max(plant.min, Math.min(plant.max, noisyVal));
+
+      // Kuantisasi ADC Microcontroller
+      if (state.adcMax > 0) {
+        const normalized = (noisyVal - plant.min) / span;
+        const adcCounts = Math.round(normalized * state.adcMax);
+        noisyVal = plant.min + (adcCounts / state.adcMax) * span;
+      }
+      return noisyVal;
+    }
+
+    // Signal Conditioning (Pre-Filter sebelum masuk algoritma PID)
+    function applySensorPreFilter(rawVal) {
+      if (state.preFilter === 'none') {
+        state.medianBuf = [rawVal];
+        return rawVal;
+      }
+      if (state.preFilter === 'median') {
+        state.medianBuf.push(rawVal);
+        if (state.medianBuf.length > 3) state.medianBuf.shift();
+        const sorted = [...state.medianBuf].sort((a, b) => a - b);
+        return sorted[Math.floor(sorted.length / 2)];
+      }
+      // Exponential Moving Average (EMA)
+      const alpha = 0.35;
+      return alpha * rawVal + (1 - alpha) * state.filteredPV;
+    }
+
+    function initStepMetrics(newSP) {
+      state.stepStartTime = state.simTime;
+      state.stepStartPV = state.truePV;
+      state.stepTargetSP = newSP;
+      state.riseTime = null;
+      state.maxOvershootPct = 0;
+      state.settlingTime = null;
+    }
+
+    function updateStepMetrics() {
+      const stepDelta = state.stepTargetSP - state.stepStartPV;
+      if (Math.abs(stepDelta) < 1e-3) return;
+
+      const elapsed = state.simTime - state.stepStartTime;
+      const progress = (state.truePV - state.stepStartPV) / stepDelta;
+
+      // Rise time (10% -> 90%)
+      if (state.riseTime === null && progress >= 0.90) {
+        state.riseTime = elapsed;
+      }
+
+      // Overshoot (%)
+      if (progress > 1.0) {
+        const os = (progress - 1.0) * 100.0;
+        if (os > state.maxOvershootPct) state.maxOvershootPct = os;
+      }
+
+      // Settling time (±2% band dari stepDelta)
+      const errRatio = Math.abs(state.stepTargetSP - state.truePV) / Math.abs(stepDelta);
+      if (errRatio <= 0.02) {
+        if (state.settlingTime === null) state.settlingTime = elapsed;
+      } else {
+        state.settlingTime = null;
+      }
+    }
+
+    function resetSimulation(keepTuning = true) {
+      const plant = PLANTS[state.plantKey];
+      state.truePV = plant.ambient;
+      state.rawSensorPV = plant.ambient;
+      state.filteredPV = plant.ambient;
+      state.medianBuf = [plant.ambient];
+      state.delayBuffer = [];
+      state.actualActuatorU = 0;
+      state.actuatorMoving = false;
+
+      state.integral = 0;
+      state.prevError = 0;
+      state.prevMeasurement = ((plant.ambient - plant.min) / (plant.max - plant.min)) * 100.0;
+      state.filteredD = 0;
+      state.outP = 0;
+      state.outI = 0;
+      state.outD = 0;
+      state.outFF = 0;
+      state.controlOut = state.mode === 'MANUAL' ? state.manualPWM : 0;
+      state.prevControlOut = state.controlOut;
+      state.chatterRate = 0;
+
+      state.autoTuning = false;
+      dom.autoTuneBanner.classList.add('hidden');
+      dom.autoTuneText.textContent = 'Auto-Tune ZN';
+
+      state.simTime = 0;
+      state.sampleTimer = 0;
+      state.history = [];
+
+      if (!keepTuning) {
+        state.sp = plant.defaultSP;
+        state.kp = plant.kp;
+        state.ki = plant.ki;
+        state.kd = plant.kd;
+        state.kff = plant.kff;
+        state.deadTimeMs = plant.deadTimeMs;
+        state.slewRate = plant.slewRate;
+        state.stiction = plant.stiction;
+        state.disturbance = 0;
+        state.faultSpike = false;
+        state.faultDropout = false;
+        state.faultStuck = false;
+      }
+
+      initStepMetrics(state.sp);
+      syncUIFromState();
+      updateCodeSnippet();
+    }
+
+    // Perpindahan Mode AUTO <-> MANUAL dengan dukungan Bumpless Transfer
+    function setControllerMode(newMode) {
+      if (state.mode === newMode) return;
+      const plant = PLANTS[state.plantKey];
+      const span = plant.max - plant.min;
+
+      if (newMode === 'MANUAL') {
+        state.mode = 'MANUAL';
+        state.manualPWM = Math.round(state.controlOut * 2) / 2;
+      } else {
+        state.mode = 'AUTO';
+        const spPct = ((state.sp - plant.min) / span) * 100.0;
+        const pvPct = ((state.filteredPV - plant.min) / span) * 100.0;
+        const err = spPct - pvPct;
+        const ff = state.kff * spPct;
+
+        if (state.useBumpless && state.ki > 0.0001) {
+          // Bumpless Transfer: set integral sehingga P + I + FF tepat sama dengan PWM manual terakhir!
+          state.integral = (state.manualPWM - (state.kp * err) - ff) / state.ki;
+        }
+        state.filteredD = 0;
+        state.prevMeasurement = pvPct;
+        state.prevError = err;
+        initStepMetrics(state.sp);
+      }
+      syncUIFromState();
+      updateCodeSnippet();
+    }
+
+    // Mulai / Hentikan Relay Auto-Tune (Metode Astrom-Hagglund / Ziegler-Nichols)
+    function toggleAutoTune() {
+      if (state.autoTuning) {
+        state.autoTuning = false;
+        dom.autoTuneBanner.classList.add('hidden');
+        dom.autoTuneText.textContent = 'Auto-Tune ZN';
+        return;
+      }
+      if (state.mode !== 'AUTO') setControllerMode('AUTO');
+
+      state.autoTuning = true;
+      state.tuneStartTime = state.simTime;
+      state.tunePeaks = [];
+      state.tuneCrossings = [];
+      state.tuneLastSign = 0;
+      state.tuneBasePWM = Math.max(25, Math.min(75, state.controlOut || 45));
+
+      dom.autoTuneBanner.classList.remove('hidden');
+      dom.autoTuneText.textContent = 'Batal Tune';
+    }
+
+    // Eksekusi 1 siklus Software PID pada Microcontroller (setiap Ts detik)
+    function executeMicrocontrollerPID(dt) {
+      const plant = PLANTS[state.plantKey];
+      const span = plant.max - plant.min;
+
+      // 1. Baca sensor mentah ADC & terapkan Pre-Filter
+      state.rawSensorPV = readRawSensor(state.truePV, plant);
+      state.filteredPV = applySensorPreFilter(state.rawSensorPV);
+
+      const spPct = ((state.sp - plant.min) / span) * 100.0;
+      const pvPct = ((state.filteredPV - plant.min) / span) * 100.0;
+      const rawError = spPct - pvPct;
+
+      // Jika sedang Auto-Tune Relay aktif
+      if (state.autoTuning) {
+        const relayAmp = 22.0; // ±22% PWM relay step
+        const sign = rawError >= 0 ? 1 : -1;
+        const uRelay = Math.max(0, Math.min(100, state.tuneBasePWM + sign * relayAmp));
+
+        if (state.tuneLastSign !== 0 && sign !== state.tuneLastSign) {
+          state.tuneCrossings.push({ t: state.simTime, pv: pvPct });
+        }
+        state.tuneLastSign = sign;
+
+        // Setelah 5 kali perpotongan setpoint (2.5 siklus osilasi), hitung Ku, Pu -> PID ZN
+        if (state.tuneCrossings.length >= 6) {
+          const c = state.tuneCrossings;
+          const pu = ((c[5].t - c[3].t) + (c[4].t - c[2].t)) / 2.0;
+          // Estimasi amplitudo osilasi dari riwayat terbaru
+          const recent = state.history.slice(-Math.max(10, Math.round((pu * 2) / dt)));
+          let minPV = 100, maxPV = 0;
+          recent.forEach(pt => {
+            const p = ((pt.filteredPV - plant.min) / span) * 100.0;
+            if (p < minPV) minPV = p;
+            if (p > maxPV) maxPV = p;
+          });
+          const a = Math.max(0.5, (maxPV - minPV) / 2.0);
+          const ku = (4.0 * relayAmp) / (Math.PI * a);
+
+          // Rumus Ziegler-Nichols Classic PID (dengan redaman konservatif untuk industri)
+          state.kp = Math.max(0.05, Number((0.45 * ku).toFixed(2)));
+          state.ki = Math.max(0.02, Number(((0.54 * ku) / Math.max(0.1, pu)).toFixed(2)));
+          state.kd = Math.max(0.0, Number((0.075 * ku * pu).toFixed(3)));
+          state.integral = (uRelay - state.kff * spPct) / state.ki;
+
+          state.autoTuning = false;
+          dom.autoTuneBanner.classList.add('hidden');
+          dom.autoTuneText.textContent = 'Auto-Tune ZN';
+          syncUIFromState();
+          updateCodeSnippet();
+        }
+
+        state.outP = 0; state.outI = 0; state.outD = 0; state.outFF = 0;
+        state.prevControlOut = state.controlOut;
+        state.controlOut = uRelay;
+        state.prevError = rawError;
+        state.prevMeasurement = pvPct;
+        return;
+      }
+
+      // Mode MANUAL (Open-Loop PWM)
+      if (state.mode === 'MANUAL') {
+        state.outP = 0;
+        state.outI = state.manualPWM;
+        state.outD = 0;
+        state.outFF = 0;
+        const deltaPWM = Math.abs(state.manualPWM - state.prevControlOut) / dt;
+        state.chatterRate = 0.85 * state.chatterRate + 0.15 * deltaPWM;
+        state.prevControlOut = state.controlOut;
+        state.controlOut = state.manualPWM;
+        state.prevError = rawError;
+        state.prevMeasurement = pvPct;
+        return;
+      }
+
+      // Mode AUTO (Closed-Loop PID Industri)
+      // Terapkan Integral Deadband jika error sudah berada di dalam zona mati
+      const effectiveError = Math.abs(rawError) <= state.deadbandPct ? 0.0 : rawError;
+
+      // 2. Proportional & Feedforward
+      const P = state.kp * rawError;
+      const FF = state.kff * spPct;
+
+      // 3. Derivative
+      let rawDeriv = 0;
+      if (state.useDerivMeas) {
+        rawDeriv = -(pvPct - state.prevMeasurement) / dt;
+      } else {
+        rawDeriv = (rawError - state.prevError) / dt;
+      }
+
+      let D = state.kd * rawDeriv;
+      if (state.useDFilter) {
+        state.filteredD = state.dAlpha * D + (1.0 - state.dAlpha) * state.filteredD;
+        D = state.filteredD;
+      } else {
+        state.filteredD = D;
+      }
+
+      // 4. Integral + Anti-Windup Clamping
+      const candidateIntegral = state.integral + effectiveError * dt;
+      const candidateI = state.ki * candidateIntegral;
+      const rawTotal = P + candidateI + D + FF;
+
+      if (state.useAntiWindup) {
+        if ((rawTotal > 100 && effectiveError > 0) || (rawTotal < 0 && effectiveError < 0)) {
+          // Tahan integral agar tidak windup
+        } else {
+          state.integral = candidateIntegral;
+        }
+      } else {
+        state.integral = candidateIntegral;
+      }
+
+      const I = state.ki * state.integral;
+
+      // 5. Penjumlahan akhir & Saturasi PWM (0% - 100%)
+      let output = P + I + D + FF;
+      output = Math.max(0.0, Math.min(100.0, output));
+
+      const deltaPWM = Math.abs(output - state.prevControlOut) / dt;
+      state.chatterRate = 0.85 * state.chatterRate + 0.15 * deltaPWM;
+
+      state.outP = P;
+      state.outI = I;
+      state.outD = D;
+      state.outFF = FF;
+      state.prevControlOut = state.controlOut;
+      state.controlOut = output;
+      state.prevError = rawError;
+      state.prevMeasurement = pvPct;
+    }
+
+    // Integrasi Fisika Plant + Non-Linearitas Aktuator Riil (physDt = 0.002s)
+    function stepPlantPhysics(physDt) {
+      const plant = PLANTS[state.plantKey];
+
+      // 1. Transport Delay / Dead-Time Buffer
+      const deadTimeSec = state.deadTimeMs / 1000.0;
+      state.delayBuffer.push({ time: state.simTime, u: state.controlOut });
+      let delayedU = state.controlOut;
+      while (state.delayBuffer.length > 0 && (state.simTime - state.delayBuffer[0].time) >= deadTimeSec) {
+        delayedU = state.delayBuffer.shift().u;
+      }
+
+      // 2. Actuator Slew Rate Limit (kecepatan maksimum gerakan aktuator %/detik)
+      const maxStep = state.slewRate * physDt;
+      const diffU = delayedU - state.actualActuatorU;
+      if (Math.abs(diffU) > maxStep) {
+        state.actualActuatorU += Math.sign(diffU) * maxStep;
+      } else {
+        state.actualActuatorU = delayedU;
+      }
+
+      // 3. Stiction / Hysteresis Aktuator (gesekan statis katup atau sikat motor)
+      let effectiveU = 0;
+      if (state.actualActuatorU > state.stiction) {
+        effectiveU = ((state.actualActuatorU - state.stiction) / (100.0 - state.stiction)) * 100.0;
+      }
+
+      // 4. Dinamika Orde-1 Plant + Gangguan Beban
+      const span = plant.max - plant.min;
+      const disturbanceEffect = (state.disturbance / 100.0) * span * 0.65;
+      const targetSteady = plant.ambient + plant.gain * effectiveU - disturbanceEffect;
+      const dPV = (targetSteady - state.truePV) / plant.tau;
+
+      state.truePV += dPV * physDt;
+      state.truePV = Math.max(plant.min, Math.min(plant.max * 1.15, state.truePV));
+    }
+
+    function syncUIFromState() {
+      const plant = PLANTS[state.plantKey];
+      dom.plantSelect.value = state.plantKey;
+      dom.plantUnitBadge.textContent = `Unit: ${plant.unit}`;
+      dom.spUnitText.textContent = plant.unit;
+
+      // Mode AUTO vs MANUAL
+      if (state.mode === 'AUTO') {
+        dom.btnModeAuto.className = 'px-3 py-1 rounded-md text-xs font-bold bg-emerald-600 text-white transition cursor-pointer';
+        dom.btnModeManual.className = 'px-3 py-1 rounded-md text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer';
+        dom.manualPwmBox.className = 'opacity-45 pointer-events-none transition-opacity pt-1.5 border-t border-slate-800';
+      } else {
+        dom.btnModeAuto.className = 'px-3 py-1 rounded-md text-xs font-bold text-slate-400 hover:text-white transition cursor-pointer';
+        dom.btnModeManual.className = 'px-3 py-1 rounded-md text-xs font-bold bg-amber-600 text-white transition cursor-pointer';
+        dom.manualPwmBox.className = 'opacity-100 pointer-events-auto transition-opacity pt-1.5 border-t border-slate-800';
+      }
+      dom.manualPwmSlider.value = state.manualPWM;
+      dom.manualPwmVal.textContent = `${state.manualPWM.toFixed(1)}%`;
+      dom.chkBumpless.checked = state.useBumpless;
+
+      dom.spSlider.min = plant.min;
+      dom.spSlider.max = plant.max;
+      dom.spSlider.step = plant.max >= 500 ? 10 : 1;
+      dom.spSlider.value = state.sp;
+      dom.spInput.value = state.sp;
+
+      dom.kpSlider.value = state.kp;
+      dom.kpInput.value = state.kp.toFixed(2);
+      dom.kiSlider.value = state.ki;
+      dom.kiInput.value = state.ki.toFixed(2);
+      dom.kdSlider.value = state.kd;
+      dom.kdInput.value = state.kd.toFixed(3);
+      dom.kffSlider.value = state.kff;
+      dom.kffInput.value = state.kff.toFixed(2);
+
+      dom.deadbandSlider.value = state.deadbandPct;
+      dom.deadbandVal.textContent = `${state.deadbandPct.toFixed(1)}%`;
+
+      dom.preFilterSelect.value = state.preFilter;
+      dom.noiseSlider.value = state.noisePct;
+      dom.noiseVal.textContent = `${state.noisePct.toFixed(1)}%`;
+
+      dom.tsSlider.value = state.tsMs;
+      dom.tsVal.textContent = `${state.tsMs} ms`;
+      dom.adcSelect.value = String(state.adcMax);
+
+      dom.deadTimeSlider.value = state.deadTimeMs;
+      dom.deadTimeVal.textContent = `${state.deadTimeMs} ms`;
+      dom.slewRateSlider.value = state.slewRate;
+      dom.slewRateVal.textContent = `${state.slewRate} %/s`;
+      dom.stictionSlider.value = state.stiction;
+      dom.stictionVal.textContent = `${state.stiction.toFixed(1)}%`;
+
+      dom.chkDFilter.checked = state.useDFilter;
+      dom.dFilterAlphaRow.style.opacity = state.useDFilter ? '1' : '0.4';
+      dom.alphaSlider.disabled = !state.useDFilter;
+      dom.alphaSlider.value = state.dAlpha;
+      dom.alphaVal.textContent = state.dAlpha.toFixed(2);
+
+      dom.chkAntiWindup.checked = state.useAntiWindup;
+      dom.chkDerivMeas.checked = state.useDerivMeas;
+
+      // Status tombol Fault & Badge Kesehatan Sensor
+      dom.btnFaultSpike.className = state.faultSpike
+        ? 'py-1.5 px-1.5 rounded-lg bg-amber-500/30 border border-amber-400 text-[10px] font-bold text-amber-200 transition cursor-pointer'
+        : 'py-1.5 px-1.5 rounded-lg bg-slate-900 hover:bg-amber-500/20 border border-slate-700 text-[10px] font-semibold text-amber-300 transition cursor-pointer';
+      dom.btnFaultDropout.className = state.faultDropout
+        ? 'py-1.5 px-1.5 rounded-lg bg-rose-500/30 border border-rose-400 text-[10px] font-bold text-rose-200 transition cursor-pointer'
+        : 'py-1.5 px-1.5 rounded-lg bg-slate-900 hover:bg-rose-500/20 border border-slate-700 text-[10px] font-semibold text-rose-300 transition cursor-pointer';
+      dom.btnFaultStuck.className = state.faultStuck
+        ? 'py-1.5 px-1.5 rounded-lg bg-purple-500/30 border border-purple-400 text-[10px] font-bold text-purple-200 transition cursor-pointer'
+        : 'py-1.5 px-1.5 rounded-lg bg-slate-900 hover:bg-purple-500/20 border border-slate-700 text-[10px] font-semibold text-purple-300 transition cursor-pointer';
+
+      if (state.faultDropout || state.faultStuck) {
+        dom.sensorHealthBadge.textContent = state.faultDropout ? 'FAULT: KABEL PUTUS' : 'FAULT: SENSOR MACET';
+        dom.sensorHealthBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-400 border border-rose-500/40 font-bold animate-pulse';
+      } else if (state.faultSpike) {
+        dom.sensorHealthBadge.textContent = 'WARN: EMI SPIKE';
+        dom.sensorHealthBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold';
+      } else {
+        dom.sensorHealthBadge.textContent = 'SENSOR OK';
+        dom.sensorHealthBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+      }
+
+      if (state.disturbance === 0) {
+        dom.disturbanceStatus.textContent = 'Beban: Normal (0%)';
+        dom.disturbanceStatus.className = 'text-[11px] font-mono text-slate-400';
+      } else if (state.disturbance > 0) {
+        dom.disturbanceStatus.textContent = `Beban Berat (+${state.disturbance}%)`;
+        dom.disturbanceStatus.className = 'text-[11px] font-mono text-rose-400 font-semibold';
+      } else {
+        dom.disturbanceStatus.textContent = `Beban Ringan (${state.disturbance}%)`;
+        dom.disturbanceStatus.className = 'text-[11px] font-mono text-amber-400 font-semibold';
+      }
+    }
+
+    function updateTelemetry() {
+      const plant = PLANTS[state.plantKey];
+      const span = plant.max - plant.min;
+      const err = state.sp - state.truePV;
+      const errPct = (err / span) * 100;
+      const pwm255 = Math.round((state.controlOut / 100) * 255);
+
+      dom.metricPV.textContent = `${state.truePV.toFixed(1)} ${plant.unit}`;
+      dom.metricPVFilt.textContent = `(Filt: ${state.filteredPV.toFixed(1)})`;
+
+      dom.metricError.textContent = `${err >= 0 ? '+' : ''}${err.toFixed(1)} ${plant.unit}`;
+      dom.metricErrorPct.textContent = `(${errPct >= 0 ? '+' : ''}${errPct.toFixed(1)}%)`;
+      dom.metricError.className = Math.abs(errPct) < 2.0
+        ? 'text-base sm:text-lg font-bold font-mono text-emerald-400'
+        : 'text-base sm:text-lg font-bold font-mono text-amber-400';
+
+      dom.metricPWM.textContent = `${state.controlOut.toFixed(1)}%`;
+      dom.metricPWM8Bit.textContent = `(${pwm255}/255)`;
+
+      dom.metricChatterVal.textContent = `${state.chatterRate.toFixed(0)}%/s`;
+      if (state.chatterRate < 35) {
+        dom.metricChatter.textContent = 'Rendah';
+        dom.metricChatter.className = 'text-sm sm:text-base font-bold font-mono text-emerald-400';
+      } else if (state.chatterRate < 120) {
+        dom.metricChatter.textContent = 'Sedang';
+        dom.metricChatter.className = 'text-sm sm:text-base font-bold font-mono text-amber-400';
+      } else {
+        dom.metricChatter.textContent = 'Tinggi (Aus!)';
+        dom.metricChatter.className = 'text-sm sm:text-base font-bold font-mono text-rose-500';
+      }
+
+      // Step Response Metrics
+      dom.metricRiseTime.textContent = state.riseTime !== null ? `${state.riseTime.toFixed(2)} s` : '-- s';
+      dom.metricOvershoot.textContent = `${state.maxOvershootPct.toFixed(1)}%`;
+      dom.metricSettling.textContent = state.settlingTime !== null ? `${state.settlingTime.toFixed(2)} s` : '-- s';
+    }
+
+    function resizeCanvas(canvas) {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
+        canvas.width = Math.floor(rect.width * dpr);
+        canvas.height = Math.floor(rect.height * dpr);
+      }
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, width: rect.width, height: rect.height };
+    }
+
+    function drawCharts() {
+      const plant = PLANTS[state.plantKey];
+
+      // --- CHART 1: PV, RAW ADC, FILTERED & SETPOINT ---
+      const { ctx: ctx1, width: w1, height: h1 } = resizeCanvas(dom.pvCanvas);
+      ctx1.clearRect(0, 0, w1, h1);
+
+      const padL = 46, padR = 14, padT = 14, padB = 22;
+      const plotW1 = w1 - padL - padR;
+      const plotH1 = h1 - padT - padB;
+
+      ctx1.strokeStyle = '#1e293b';
+      ctx1.lineWidth = 1;
+      ctx1.font = '10px "JetBrains Mono", monospace';
+      ctx1.fillStyle = '#64748b';
+      ctx1.textAlign = 'right';
+      ctx1.textBaseline = 'middle';
+
+      const gridSteps = 5;
+      for (let i = 0; i <= gridSteps; i++) {
+        const ratio = i / gridSteps;
+        const y = padT + plotH1 - ratio * plotH1;
+        const val = plant.min + ratio * (plant.max - plant.min);
+        ctx1.beginPath();
+        ctx1.moveTo(padL, y);
+        ctx1.lineTo(padL + plotW1, y);
+        ctx1.stroke();
+        ctx1.fillText(Math.round(val), padL - 6, y);
+      }
+
+      if (state.history.length > 1) {
+        const mapY1 = (v) => {
+          const norm = (v - plant.min) / (plant.max - plant.min);
+          return padT + plotH1 - Math.max(0, Math.min(1.1, norm)) * plotH1;
+        };
+        const mapX1 = (idx) => padL + (idx / (state.historyMax - 1)) * plotW1;
+
+        // 1. Garis Raw Sensor ADC (Merah muda transparan)
+        ctx1.beginPath();
+        ctx1.strokeStyle = 'rgba(251, 113, 133, 0.45)';
+        ctx1.lineWidth = 1.0;
+        state.history.forEach((pt, idx) => {
+          const x = mapX1(idx), y = mapY1(pt.rawPV);
+          idx === 0 ? ctx1.moveTo(x, y) : ctx1.lineTo(x, y);
+        });
+        ctx1.stroke();
+
+        // 2. Garis Filtered Sensor (Ungu)
+        if (state.preFilter !== 'none') {
+          ctx1.beginPath();
+          ctx1.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+          ctx1.lineWidth = 1.4;
+          state.history.forEach((pt, idx) => {
+            const x = mapX1(idx), y = mapY1(pt.filteredPV);
+            idx === 0 ? ctx1.moveTo(x, y) : ctx1.lineTo(x, y);
+          });
+          ctx1.stroke();
+        }
+
+        // 3. Garis Setpoint (SP) - Hijau putus-putus
+        ctx1.beginPath();
+        ctx1.setLineDash([5, 4]);
+        ctx1.strokeStyle = '#34d399';
+        ctx1.lineWidth = 1.6;
+        state.history.forEach((pt, idx) => {
+          const x = mapX1(idx), y = mapY1(pt.sp);
+          idx === 0 ? ctx1.moveTo(x, y) : ctx1.lineTo(x, y);
+        });
+        ctx1.stroke();
+        ctx1.setLineDash([]);
+
+        // 4. Garis PV Fisik Sebenarnya - Biru cerah tebal
+        ctx1.beginPath();
+        ctx1.strokeStyle = '#38bdf8';
+        ctx1.lineWidth = 2.4;
+        state.history.forEach((pt, idx) => {
+          const x = mapX1(idx), y = mapY1(pt.truePV);
+          idx === 0 ? ctx1.moveTo(x, y) : ctx1.lineTo(x, y);
+        });
+        ctx1.stroke();
+      }
+
+      // --- CHART 2: SINYAL KONTROL (PWM %) & KOMPONEN P, I, D, FF ---
+      const { ctx: ctx2, width: w2, height: h2 } = resizeCanvas(dom.ctrlCanvas);
+      ctx2.clearRect(0, 0, w2, h2);
+
+      const plotW2 = w2 - padL - padR;
+      const plotH2 = h2 - padT - padB;
+      const yMin2 = -40, yMax2 = 120;
+
+      const mapY2 = (v) => {
+        const clamped = Math.max(yMin2, Math.min(yMax2, v));
+        const norm = (clamped - yMin2) / (yMax2 - yMin2);
+        return padT + plotH2 - norm * plotH2;
+      };
+
+      ctx2.font = '10px "JetBrains Mono", monospace';
+      ctx2.textAlign = 'right';
+      ctx2.textBaseline = 'middle';
+
+      [-40, 0, 25, 50, 75, 100].forEach((val) => {
+        const y = mapY2(val);
+        ctx2.strokeStyle = (val === 0 || val === 100) ? '#475569' : '#1e293b';
+        ctx2.lineWidth = (val === 0 || val === 100) ? 1.2 : 1;
+        ctx2.beginPath();
+        ctx2.moveTo(padL, y);
+        ctx2.lineTo(padL + plotW2, y);
+        ctx2.stroke();
+        ctx2.fillStyle = (val === 100) ? '#f59e0b' : '#64748b';
+        ctx2.fillText(`${val}%`, padL - 6, y);
+      });
+
+      ctx2.fillStyle = 'rgba(245, 158, 11, 0.7)';
+      ctx2.textAlign = 'left';
+      ctx2.fillText('BATAS SATURASI PWM 100%', padL + 6, mapY2(100) - 7);
+
+      if (state.history.length > 1) {
+        const mapX2 = (idx) => padL + (idx / (state.historyMax - 1)) * plotW2;
+
+        const drawSeries = (key, color, width, dash = []) => {
+          ctx2.beginPath();
+          ctx2.setLineDash(dash);
+          ctx2.strokeStyle = color;
+          ctx2.lineWidth = width;
+          state.history.forEach((pt, idx) => {
+            const x = mapX2(idx), y = mapY2(pt[key]);
+            idx === 0 ? ctx2.moveTo(x, y) : ctx2.lineTo(x, y);
+          });
+          ctx2.stroke();
+          ctx2.setLineDash([]);
+        };
+
+        drawSeries('p', 'rgba(56, 189, 248, 0.75)', 1.2);
+        drawSeries('i', 'rgba(251, 191, 36, 0.85)', 1.3);
+        drawSeries('d', 'rgba(251, 113, 133, 0.80)', 1.2);
+        if (state.kff > 0) drawSeries('ff', 'rgba(192, 132, 252, 0.85)', 1.3, [3, 3]);
+        drawSeries('u', '#ffffff', 2.2);
+      }
+    }
+
+    function updateCodeSnippet() {
+      const plant = PLANTS[state.plantKey];
+      const tsSec = (state.tsMs / 1000).toFixed(3);
+      const adcMaxVal = state.adcMax > 0 ? state.adcMax : 1023;
+
+      let filterBlock = `    // Pre-Filter: NONE (Raw ADC langsung masuk PID)
+    float pvPercent = rawPercent;`;
+      if (state.preFilter === 'ema') {
+        filterBlock = `    // Pre-Filter: Exponential Moving Average (EMA)
+    static float emaPV = 0.0f;
+    emaPV = 0.35f * rawPercent + 0.65f * emaPV;
+    float pvPercent = emaPV;`;
+      } else if (state.preFilter === 'median') {
+        filterBlock = `    // Pre-Filter: Median Filter 3-Sample (Ampuh membuang EMI Glitch/Spike)
+    static float mBuf[3] = {0.0f, 0.0f, 0.0f};
+    mBuf[0] = mBuf[1]; mBuf[1] = mBuf[2]; mBuf[2] = rawPercent;
+    float a = mBuf[0], b = mBuf[1], c = mBuf[2];
+    float pvPercent = max(min(a, b), min(max(a, b), c));`;
+      }
+
+      const code = `// Software PID Industri (Arduino / ESP32 / STM32) — Bumpless AUTO/MANUAL & Signal Conditioning
+// Plant: ${plant.name} | Sampling Ts = ${state.tsMs} ms (${Math.round(1000 / state.tsMs)} Hz)
+
+const float Kp = ${state.kp.toFixed(3)}f, Ki = ${state.ki.toFixed(3)}f, Kd = ${state.kd.toFixed(3)}f, Kff = ${state.kff.toFixed(3)}f;
+const float DEADBAND_PCT = ${state.deadbandPct.toFixed(2)}f;
+const unsigned long SAMPLE_TIME_MS = ${state.tsMs};
+const float Ts = ${tsSec}f;
+${state.useDFilter ? `const float D_FILTER_ALPHA = ${state.dAlpha.toFixed(2)}f;\nfloat filteredD = 0.0f;` : `// Low-Pass Filter Derivative NONAKTIF`}
+
+bool autoMode = ${state.mode === 'AUTO' ? 'true' : 'false'};
+float manualPWM = ${state.manualPWM.toFixed(1)}f;
+float integralTerm = 0.0f, prevMeasurement = 0.0f, prevError = 0.0f;
+unsigned long lastTimeMs = 0;
+
+// Fungsi Bumpless Transfer saat beralih dari MANUAL ke AUTO
+void setControllerMode(bool newAuto, float spPct, float pvPct) {
+  if (newAuto && !autoMode) {
+    float err = spPct - pvPct;
+    ${state.useBumpless && state.ki > 0
+      ? `integralTerm = (manualPWM - (Kp * err) - (Kff * spPct)) / Ki; // Bumpless init`
+      : `// Bumpless nonaktif`}
+    prevMeasurement = pvPct;
+    prevError = err;
+  }
+  autoMode = newAuto;
+}
+
+void loop() {
+  unsigned long now = millis();
+  if (now - lastTimeMs >= SAMPLE_TIME_MS) {
+    lastTimeMs = now;
+
+    // 1. Akuisisi ADC (${state.adcMax === 0 ? 'Float' : `0-${adcMaxVal}`}) & Signal Conditioning
+    int rawADC = analogRead(A0);
+    float rawPercent = (rawADC / ${adcMaxVal}.0f) * 100.0f;
+${filterBlock}
+    float spPercent = (${state.sp.toFixed(1)}f / ${plant.max}.0f) * 100.0f;
+
+    if (!autoMode) {
+      analogWrite(9, (int)((manualPWM / 100.0f) * 255.0f));
+      prevMeasurement = pvPercent;
+      return;
+    }
+
+    // 2. Hitung Error, Proportional & Feedforward
+    float rawError = spPercent - pvPercent;
+    float effError = (fabs(rawError) <= DEADBAND_PCT) ? 0.0f : rawError;
+    float P = Kp * rawError;
+    float FF = Kff * spPercent;
+
+    // 3. Hitung Derivative (${state.useDerivMeas ? '-dPV/dt Measurement' : 'dError/dt'})
+    ${state.useDerivMeas
+      ? 'float rawDeriv = -(pvPercent - prevMeasurement) / Ts;'
+      : 'float rawDeriv = (rawError - prevError) / Ts;'}
+    float D = Kd * rawDeriv;
+    ${state.useDFilter
+      ? 'filteredD = D_FILTER_ALPHA * D + (1.0f - D_FILTER_ALPHA) * filteredD;\n    D = filteredD;'
+      : '// Tanpa LPF Derivative'}
+
+    // 4. Integral + ${state.useAntiWindup ? 'Anti-Windup Clamping' : 'Tanpa Anti-Windup'}
+    float candIntegral = integralTerm + (effError * Ts);
+    float rawOut = P + (Ki * candIntegral) + D + FF;
+    ${state.useAntiWindup
+      ? `if (!((rawOut > 100.0f && effError > 0.0f) || (rawOut < 0.0f && effError < 0.0f))) {\n      integralTerm = candIntegral;\n    }`
+      : `integralTerm = candIntegral;`}
+    float I = Ki * integralTerm;
+
+    // 5. Saturasi Output PWM (0 - 255)
+    float outputPct = constrain(P + I + D + FF, 0.0f, 100.0f);
+    analogWrite(9, (int)((outputPct / 100.0f) * 255.0f));
+
+    prevError = rawError;
+    prevMeasurement = pvPercent;
+  }
+}`;
+      dom.codeOutput.textContent = code;
+    }
+
+    // Export riwayat data simulasi ke CSV
+    function exportDataCSV() {
+      if (state.history.length === 0) return;
+      const headers = ['Waktu_s', 'Setpoint', 'PV_Riil', 'Raw_ADC', 'Filtered_PV', 'P_pct', 'I_pct', 'D_pct', 'FF_pct', 'Total_PWM_pct'];
+      const rows = state.history.map(pt => [
+        pt.t.toFixed(3),
+        pt.sp.toFixed(2),
+        pt.truePV.toFixed(2),
+        pt.rawPV.toFixed(2),
+        pt.filteredPV.toFixed(2),
+        pt.p.toFixed(2),
+        pt.i.toFixed(2),
+        pt.d.toFixed(2),
+        pt.ff.toFixed(2),
+        pt.u.toFixed(2)
+      ].join(','));
+
+      const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows].join('\n');
+      const encodedUri = encodeURI(csvContent);
+      const link = document.createElement('a');
+      link.setAttribute('href', encodedUri);
+      link.setAttribute('download', `log_pid_${state.plantKey}_${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    let lastFrameTime = performance.now();
+    function mainLoop(now) {
+      const frameDt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      if (state.running) {
+        const physDt = 0.002;
+        const tsSec = state.tsMs / 1000;
+        let remaining = frameDt;
+
+        while (remaining > 0) {
+          const step = Math.min(physDt, remaining);
+          stepPlantPhysics(step);
+          state.simTime += step;
+          state.sampleTimer += step;
+
+          if (state.sampleTimer >= tsSec) {
+            state.sampleTimer -= tsSec;
+            executeMicrocontrollerPID(tsSec);
+            updateStepMetrics();
+
+            state.history.push({
+              t: state.simTime,
+              sp: state.sp,
+              truePV: state.truePV,
+              rawPV: state.rawSensorPV,
+              filteredPV: state.filteredPV,
+              u: state.controlOut,
+              p: state.outP,
+              i: state.outI,
+              d: state.outD,
+              ff: state.outFF
+            });
+            if (state.history.length > state.historyMax) {
+              state.history.shift();
+            }
+          }
+          remaining -= step;
+        }
+        updateTelemetry();
+      }
+
+      drawCharts();
+      requestAnimationFrame(mainLoop);
+    }
+
+    // --- EVENT LISTENERS ---
+    dom.btnPlayPause.addEventListener('click', () => {
+      state.running = !state.running;
+      dom.playIcon.textContent = state.running ? '⏸' : '▶';
+      dom.playText.textContent = state.running ? 'Jeda' : 'Lanjut';
+      dom.btnPlayPause.className = state.running
+        ? 'px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer'
+        : 'px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer';
+    });
+
+    dom.btnReset.addEventListener('click', () => resetSimulation(true));
+    dom.btnExportCSV.addEventListener('click', exportDataCSV);
+    dom.btnAutoTune.addEventListener('click', toggleAutoTune);
+
+    // AUTO / MANUAL Mode
+    dom.btnModeAuto.addEventListener('click', () => setControllerMode('AUTO'));
+    dom.btnModeManual.addEventListener('click', () => setControllerMode('MANUAL'));
+    dom.manualPwmSlider.addEventListener('input', (e) => {
+      state.manualPWM = parseFloat(e.target.value);
+      dom.manualPwmVal.textContent = `${state.manualPWM.toFixed(1)}%`;
+      updateCodeSnippet();
+    });
+    dom.chkBumpless.addEventListener('change', (e) => {
+      state.useBumpless = e.target.checked;
+      updateCodeSnippet();
+    });
+
+    dom.plantSelect.addEventListener('change', (e) => {
+      state.plantKey = e.target.value;
+      resetSimulation(false);
+    });
+
+    const updateSP = (val) => {
+      const plant = PLANTS[state.plantKey];
+      const clamped = Math.max(plant.min, Math.min(plant.max, Number(val) || 0));
+      if (clamped !== state.sp) {
+        state.sp = clamped;
+        initStepMetrics(state.sp);
+      }
+      syncUIFromState();
+      updateCodeSnippet();
+    };
+    dom.spSlider.addEventListener('input', (e) => updateSP(e.target.value));
+    dom.spInput.addEventListener('change', (e) => updateSP(e.target.value));
+    dom.btnStepDown.addEventListener('click', () => {
+      const plant = PLANTS[state.plantKey];
+      updateSP(state.sp - (plant.max - plant.min) * 0.25);
+    });
+    dom.btnStepUp.addEventListener('click', () => {
+      const plant = PLANTS[state.plantKey];
+      updateSP(state.sp + (plant.max - plant.min) * 0.25);
+    });
+
+    dom.btnDistNeg.addEventListener('click', () => { state.disturbance = -20; syncUIFromState(); });
+    dom.btnDistZero.addEventListener('click', () => { state.disturbance = 0; syncUIFromState(); });
+    dom.btnDistPos.addEventListener('click', () => { state.disturbance = 25; syncUIFromState(); });
+
+    const bindGain = (slider, input, key) => {
+      slider.addEventListener('input', (e) => {
+        state[key] = parseFloat(e.target.value);
+        input.value = state[key];
+        updateCodeSnippet();
+      });
+      input.addEventListener('change', (e) => {
+        state[key] = Math.max(0, parseFloat(e.target.value) || 0);
+        slider.value = state[key];
+        updateCodeSnippet();
+      });
+    };
+    bindGain(dom.kpSlider, dom.kpInput, 'kp');
+    bindGain(dom.kiSlider, dom.kiInput, 'ki');
+    bindGain(dom.kdSlider, dom.kdInput, 'kd');
+    bindGain(dom.kffSlider, dom.kffInput, 'kff');
+
+    dom.deadbandSlider.addEventListener('input', (e) => {
+      state.deadbandPct = parseFloat(e.target.value);
+      syncUIFromState();
+      updateCodeSnippet();
+    });
+
+    // Signal Conditioning & Sensor Faults
+    dom.preFilterSelect.addEventListener('change', (e) => {
+      state.preFilter = e.target.value;
+      updateCodeSnippet();
+    });
+    dom.btnFaultSpike.addEventListener('click', () => {
+      state.faultSpike = !state.faultSpike;
+      syncUIFromState();
+    });
+    dom.btnFaultDropout.addEventListener('click', () => {
+      state.faultDropout = !state.faultDropout;
+      if (state.faultDropout) state.faultStuck = false;
+      syncUIFromState();
+    });
+    dom.btnFaultStuck.addEventListener('click', () => {
+      state.faultStuck = !state.faultStuck;
+      if (state.faultStuck) {
+        state.faultDropout = false;
+        state.stuckValue = state.rawSensorPV;
+      }
+      syncUIFromState();
+    });
+
+    dom.noiseSlider.addEventListener('input', (e) => {
+      state.noisePct = parseFloat(e.target.value);
+      syncUIFromState();
+    });
+    dom.tsSlider.addEventListener('input', (e) => {
+      state.tsMs = parseInt(e.target.value, 10);
+      syncUIFromState();
+      updateCodeSnippet();
+    });
+    dom.adcSelect.addEventListener('change', (e) => {
+      state.adcMax = parseInt(e.target.value, 10);
+      updateCodeSnippet();
+    });
+
+    // Non-Linearitas Aktuator
+    dom.deadTimeSlider.addEventListener('input', (e) => {
+      state.deadTimeMs = parseInt(e.target.value, 10);
+      syncUIFromState();
+    });
+    dom.slewRateSlider.addEventListener('input', (e) => {
+      state.slewRate = parseInt(e.target.value, 10);
+      syncUIFromState();
+    });
+    dom.stictionSlider.addEventListener('input', (e) => {
+      state.stiction = parseFloat(e.target.value);
+      syncUIFromState();
+    });
+
+    // Proteksi PID
+    dom.chkDFilter.addEventListener('change', (e) => {
+      state.useDFilter = e.target.checked;
+      syncUIFromState();
+      updateCodeSnippet();
+    });
+    dom.alphaSlider.addEventListener('input', (e) => {
+      state.dAlpha = parseFloat(e.target.value);
+      syncUIFromState();
+      updateCodeSnippet();
+    });
+    dom.chkAntiWindup.addEventListener('change', (e) => {
+      state.useAntiWindup = e.target.checked;
+      updateCodeSnippet();
+    });
+    dom.chkDerivMeas.addEventListener('change', (e) => {
+      state.useDerivMeas = e.target.checked;
+      updateCodeSnippet();
+    });
+
+    // Preset Skenario Industri
+    dom.presetSelect.addEventListener('change', (e) => {
+      const mode = e.target.value;
+      if (mode === 'optimal') {
+        state.plantKey = 'motor';
+        resetSimulation(false);
+        state.preFilter = 'ema';
+        state.noisePct = 3.5;
+        state.useDFilter = true;
+        state.useAntiWindup = true;
+      } else if (mode === 'noisy_machine') {
+        state.plantKey = 'motor';
+        resetSimulation(false);
+        state.noisePct = 9.0;
+        state.faultSpike = true;
+        state.preFilter = 'median'; // Median 3-sample membuang EMI glitch
+        state.useDFilter = true;
+        state.dAlpha = 0.15;
+      } else if (mode === 'oven_long_delay') {
+        state.plantKey = 'oven';
+        resetSimulation(false);
+        state.deadTimeMs = 650;
+        state.kff = 0.40;
+        state.kp = 1.60;
+        state.ki = 0.22;
+        state.kd = 0.65;
+      } else if (mode === 'valve_stiction') {
+        state.plantKey = 'tank';
+        resetSimulation(false);
+        state.stiction = 12.0;
+        state.slewRate = 80;
+        state.deadbandPct = 1.2; // Cegah limit-cycle hunting akibat stiction katup
+      } else if (mode === 'windup') {
+        state.plantKey = 'motor';
+        resetSimulation(false);
+        state.sp = 950;
+        state.kp = 0.40;
+        state.ki = 1.60;
+        state.useAntiWindup = false;
+      }
+      syncUIFromState();
+      updateCodeSnippet();
+    });
+
+    dom.btnCopyCode.addEventListener('click', () => {
+      const textarea = document.createElement('textarea');
+      textarea.value = dom.codeOutput.textContent;
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        dom.copyFeedback.style.opacity = '1';
+        setTimeout(() => { dom.copyFeedback.style.opacity = '0'; }, 2000);
+      } catch (err) {}
+      document.body.removeChild(textarea);
+    });
+
+    window.addEventListener('load', () => {
+      resetSimulation(false);
+      requestAnimationFrame(mainLoop);
+    });
+  </script>
+</body>
+</html>
